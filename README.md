@@ -107,5 +107,6 @@ nothing, fails where a fixer would change a file, and runs the integration
 tests too. `devbox run -- task --list` lists the rest.
 
 To run parallel Claude Code sessions, each in its own worktree, start each with
-`task agent:start` from the repository root; see
-[agent-worktrees](../../agent-worktrees/README.md).
+`task agent:start` from the repository root. That needs the agent-worktrees
+repository checked out at `~/projects/agent-worktrees`; the other tasks work
+without it.
