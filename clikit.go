@@ -63,7 +63,7 @@ type Invocation[D any] struct {
 // returns its error. Usage and flag errors are written to stderr. A request
 // for help, -h or --help, before the subcommand or after it, prints usage and
 // returns nil.
-func Run[D any](program Program[D], arguments []string, stdout, stderr io.Writer) error {
+func Run[D any](program Program[D], arguments []string, stdout io.Writer, stderr io.Writer) error {
 	// Global flags
 	flagSet := flag.NewFlagSet(program.Name, flag.ContinueOnError)
 	flagSet.SetOutput(stderr)
