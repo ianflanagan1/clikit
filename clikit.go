@@ -10,6 +10,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"strings"
 )
 
 // Program is a command-line program: its name, its subcommands, and how its
@@ -62,21 +63,23 @@ type Invocation[D any] struct {
 // subcommand named by the first argument after them, with the rest, and
 // returns its error. Usage and flag errors are written to stderr. A request
 // for help, -h or --help, before the subcommand or after it, prints usage and
-// returns nil.
+// returns nil. When the program's usage can't be written, the error Run returns
+// holds that failure too.
 func Run[D any](program Program[D], arguments []string, stdout io.Writer, stderr io.Writer) error {
 	// Global flags
 	flagSet := flag.NewFlagSet(program.Name, flag.ContinueOnError)
 	flagSet.SetOutput(stderr)
-	flagSet.Usage = func() { writeUsage(stderr, flagSet, program.Commands) }
+	// The flag package calls Usage, which returns nothing, from Parse.
+	var usageErr error
+	flagSet.Usage = func() { usageErr = writeUsage(stderr, flagSet, program.Commands) }
 	load := program.Setup(flagSet)
 	if err := flagSet.Parse(arguments); err != nil {
-		return ignoreHelp(err)
+		return errors.Join(ignoreHelp(err), usageErr)
 	}
 
 	// Subcommand
 	if flagSet.NArg() == 0 {
-		flagSet.Usage()
-		return errors.New("no subcommand given")
+		return errors.Join(errors.New("no subcommand given"), writeUsage(stderr, flagSet, program.Commands))
 	}
 	subcommand, ok := findCommand(program.Commands, flagSet.Arg(0))
 	if !ok {
@@ -125,11 +128,21 @@ func ignoreHelp(err error) error {
 	return err
 }
 
-func writeUsage[D any](output io.Writer, flagSet *flag.FlagSet, commands []Command[D]) {
-	_, _ = fmt.Fprintf(output, "Usage: %s [flags] <subcommand> [arguments]\n\nSubcommands:\n", flagSet.Name())
+// writeUsage writes the program's usage to output in one write. It has
+// flagSet write its flags to the text first, since PrintDefaults doesn't say
+// when a write fails.
+func writeUsage[D any](output io.Writer, flagSet *flag.FlagSet, commands []Command[D]) error {
+	var text strings.Builder
+	fmt.Fprintf(&text, "Usage: %s [flags] <subcommand> [arguments]\n\nSubcommands:\n", flagSet.Name())
 	for _, listed := range commands {
-		_, _ = fmt.Fprintf(output, "  %-12s %s\n", listed.Name, listed.Summary)
+		fmt.Fprintf(&text, "  %-12s %s\n", listed.Name, listed.Summary)
 	}
-	_, _ = fmt.Fprintln(output, "\nFlags:")
+	fmt.Fprintln(&text, "\nFlags:")
+	flagSet.SetOutput(&text)
 	flagSet.PrintDefaults()
+	flagSet.SetOutput(output)
+	if _, err := io.WriteString(output, text.String()); err != nil {
+		return fmt.Errorf("writing usage: %w", err)
+	}
+	return nil
 }

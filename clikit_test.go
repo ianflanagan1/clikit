@@ -180,3 +180,35 @@ func TestAskingForHelpPrintsUsageAndSucceeds(t *testing.T) {
 		})
 	}
 }
+
+// failingWriter fails every write with err.
+type failingWriter struct{ err error }
+
+func (w failingWriter) Write([]byte) (int, error) { return 0, w.err }
+
+func TestUsageThatCannotBeWrittenIsAnError(t *testing.T) {
+	broken := errors.New("stderr is closed")
+	cases := []struct {
+		name      string
+		arguments []string
+		wantText  string
+	}{
+		{name: "when help is asked for", arguments: []string{"-h"}, wantText: ""},
+		{name: "beside the lack of a subcommand", arguments: []string{}, wantText: "no subcommand given"},
+		{name: "beside an unknown flag", arguments: []string{"--nope"}, wantText: "-nope"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			loads := 0
+			var stdout bytes.Buffer
+			err := clikit.Run(newProgram(&loads), tc.arguments, &stdout, failingWriter{err: broken})
+
+			if !errors.Is(err, broken) {
+				t.Fatalf("Run() error = %v, want it to hold %v", err, broken)
+			}
+			if !strings.Contains(err.Error(), tc.wantText) {
+				t.Errorf("Run() error = %v, want it to contain %q", err, tc.wantText)
+			}
+		})
+	}
+}
