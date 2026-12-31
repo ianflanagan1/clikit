@@ -6,6 +6,7 @@
 package clikit
 
 import (
+	"cmp"
 	"errors"
 	"flag"
 	"fmt"
@@ -32,12 +33,23 @@ type Program[D any] struct {
 	Setup func(flagSet *flag.FlagSet) func() (D, error)
 }
 
-// Command is one subcommand: the name that selects it, a line for usage text,
+// Command is one subcommand: the name that selects it, its text for usage,
 // and the function that runs it.
 type Command[D any] struct {
-	Name    string
+	Name string
+
+	// Summary is the line that describes it in the program's usage.
 	Summary string
-	Run     func(invocation Invocation[D]) error
+
+	// Description is what the subcommand's own usage says it does, in as many
+	// lines as it takes. When it is empty, the usage shows Summary.
+	Description string
+
+	// ArgumentsUsage is how the subcommand's own usage shows its positional
+	// arguments, such as "<branch>". It is empty when it takes none.
+	ArgumentsUsage string
+
+	Run func(invocation Invocation[D]) error
 }
 
 // Invocation is what a subcommand runs with.
@@ -63,8 +75,8 @@ type Invocation[D any] struct {
 // subcommand named by the first argument after them, with the rest, and
 // returns its error. Usage and flag errors are written to stderr. A request
 // for help, -h or --help, before the subcommand or after it, prints usage and
-// returns nil. When the program's usage can't be written, the error Run returns
-// holds that failure too.
+// returns nil. When usage can't be written, the error Run returns holds that
+// failure too.
 func Run[D any](program Program[D], arguments []string, stdout io.Writer, stderr io.Writer) error {
 	// Global flags
 	flagSet := flag.NewFlagSet(program.Name, flag.ContinueOnError)
@@ -88,12 +100,14 @@ func Run[D any](program Program[D], arguments []string, stdout io.Writer, stderr
 
 	subcommandFlagSet := flag.NewFlagSet(program.Name+" "+subcommand.Name, flag.ContinueOnError)
 	subcommandFlagSet.SetOutput(stderr)
-	return ignoreHelp(subcommand.Run(Invocation[D]{
+	subcommandFlagSet.Usage = func() { usageErr = writeSubcommandUsage(stderr, subcommandFlagSet, subcommand) }
+	err := subcommand.Run(Invocation[D]{
 		FlagSet:   subcommandFlagSet,
 		Arguments: flagSet.Args()[1:],
 		Load:      load,
 		Stdout:    stdout,
-	}))
+	})
+	return errors.Join(ignoreHelp(err), usageErr)
 }
 
 // ParseNoArguments parses arguments with flagSet and returns an error naming
@@ -128,16 +142,42 @@ func ignoreHelp(err error) error {
 	return err
 }
 
-// writeUsage writes the program's usage to output in one write. It has
-// flagSet write its flags to the text first, since PrintDefaults doesn't say
-// when a write fails.
+// writeUsage writes the program's usage to output.
 func writeUsage[D any](output io.Writer, flagSet *flag.FlagSet, commands []Command[D]) error {
 	var text strings.Builder
 	fmt.Fprintf(&text, "Usage: %s [flags] <subcommand> [arguments]\n\nSubcommands:\n", flagSet.Name())
 	for _, listed := range commands {
 		fmt.Fprintf(&text, "  %-12s %s\n", listed.Name, listed.Summary)
 	}
-	fmt.Fprintln(&text, "\nFlags:")
+	return writeWithFlags(output, text.String()+"\nFlags:\n", flagSet)
+}
+
+// writeSubcommandUsage writes the usage of subcommand, whose flags are those
+// defined on flagSet, to output.
+func writeSubcommandUsage[D any](output io.Writer, flagSet *flag.FlagSet, subcommand Command[D]) error {
+	flagCount := 0
+	flagSet.VisitAll(func(*flag.Flag) { flagCount++ })
+
+	usage := "Usage: " + flagSet.Name()
+	if flagCount > 0 {
+		usage += " [flags]"
+	}
+	if subcommand.ArgumentsUsage != "" {
+		usage += " " + subcommand.ArgumentsUsage
+	}
+	usage += "\n\n" + cmp.Or(subcommand.Description, subcommand.Summary) + "\n"
+	if flagCount > 0 {
+		usage += "\nFlags:\n"
+	}
+	return writeWithFlags(output, usage, flagSet)
+}
+
+// writeWithFlags writes usage, then the flags defined on flagSet, to output in
+// one write. It has flagSet write its flags to the text first, since
+// PrintDefaults doesn't say when a write fails.
+func writeWithFlags(output io.Writer, usage string, flagSet *flag.FlagSet) error {
+	var text strings.Builder
+	text.WriteString(usage)
 	flagSet.SetOutput(&text)
 	flagSet.PrintDefaults()
 	flagSet.SetOutput(output)

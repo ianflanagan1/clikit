@@ -24,7 +24,7 @@ func newProgram(loads *int) clikit.Program[string] {
 	return clikit.Program[string]{
 		Name: "demo",
 		Commands: []clikit.Command[string]{
-			{Name: "greet", Summary: "greet the --name given", Run: func(invocation clikit.Invocation[string]) error {
+			{Name: "greet", Summary: "greet the --name given", Description: "", ArgumentsUsage: "", Run: func(invocation clikit.Invocation[string]) error {
 				if err := clikit.ParseNoArguments(invocation.FlagSet, invocation.Arguments); err != nil {
 					return err
 				}
@@ -35,7 +35,7 @@ func newProgram(loads *int) clikit.Program[string] {
 				_, err = invocation.Stdout.Write([]byte("hello " + name + "\n"))
 				return err
 			}},
-			{Name: "echo", Summary: "print the arguments", Run: func(invocation clikit.Invocation[string]) error {
+			{Name: "echo", Summary: "print the arguments", Description: "Print the words given, with a space between each.\n\nPrints an empty line when there are none.", ArgumentsUsage: "<word>...", Run: func(invocation clikit.Invocation[string]) error {
 				loud := invocation.FlagSet.Bool("loud", false, "print in capitals")
 				if err := invocation.FlagSet.Parse(invocation.Arguments); err != nil {
 					return err
@@ -181,6 +181,55 @@ func TestAskingForHelpPrintsUsageAndSucceeds(t *testing.T) {
 	}
 }
 
+func TestHelpForASubcommandShowsItsArgumentsDescriptionAndFlags(t *testing.T) {
+	cases := []struct {
+		name       string
+		subcommand string
+		want       string
+	}{
+		{
+			name:       "all of them",
+			subcommand: "echo",
+			want: "Usage: demo echo [flags] <word>...\n\n" +
+				"Print the words given, with a space between each.\n\nPrints an empty line when there are none.\n\n" +
+				"Flags:\n  -loud\n    \tprint in capitals\n",
+		},
+		{
+			name:       "the summary and no flags, for one with only a summary",
+			subcommand: "greet",
+			want:       "Usage: demo greet\n\ngreet the --name given\n",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			loads := 0
+			got := run(t, &loads, tc.subcommand, "-h")
+
+			if got.err != nil {
+				t.Errorf("Run() error = %v, want nil", got.err)
+			}
+			if got.stderr != tc.want {
+				t.Errorf("stderr = %q, want %q", got.stderr, tc.want)
+			}
+			if got.stdout != "" {
+				t.Errorf("stdout = %q, want none", got.stdout)
+			}
+		})
+	}
+}
+
+func TestAnUnknownSubcommandFlagIsAnErrorAndPrintsTheSubcommandsUsage(t *testing.T) {
+	loads := 0
+	got := run(t, &loads, "echo", "--nope")
+
+	if got.err == nil || !strings.Contains(got.err.Error(), "-nope") {
+		t.Errorf("Run() error = %v, want one naming the flag", got.err)
+	}
+	if want := "Usage: demo echo [flags] <word>..."; !strings.Contains(got.stderr, want) {
+		t.Errorf("stderr = %q, want it to contain %q", got.stderr, want)
+	}
+}
+
 // failingWriter fails every write with err.
 type failingWriter struct{ err error }
 
@@ -194,6 +243,8 @@ func TestUsageThatCannotBeWrittenIsAnError(t *testing.T) {
 		wantText  string
 	}{
 		{name: "when help is asked for", arguments: []string{"-h"}, wantText: ""},
+		{name: "when help for a subcommand is asked for", arguments: []string{"echo", "-h"}, wantText: ""},
+		{name: "beside an unknown subcommand flag", arguments: []string{"echo", "--nope"}, wantText: "-nope"},
 		{name: "beside the lack of a subcommand", arguments: []string{}, wantText: "no subcommand given"},
 		{name: "beside an unknown flag", arguments: []string{"--nope"}, wantText: "-nope"},
 	}

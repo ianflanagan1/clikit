@@ -54,8 +54,37 @@ func setup(flagSet *flag.FlagSet) func() (config.Config, error) {
 }
 ```
 
-Each subcommand is a `clikit.Command[D]`: a name, a one-line summary for usage,
-and a function that gets a `clikit.Invocation[D]`:
+Each subcommand is a `clikit.Command[D]`: a name, its text for usage, and a
+function that gets a `clikit.Invocation[D]`:
+
+```go
+clikit.Command[config.Config]{
+	Name:           "import",
+	Summary:        "import a file",
+	Description:    "Import the rows of <file>, a CSV file with a header row.\n\nA row already imported is skipped.",
+	ArgumentsUsage: "<file>",
+	Run:            runImport,
+}
+```
+
+`Summary` is its line in the program's usage. `myapp import -h` shows the rest,
+with the flags `runImport` defines:
+
+```
+Usage: myapp import [flags] <file>
+
+Import the rows of <file>, a CSV file with a header row.
+
+A row already imported is skipped.
+
+Flags:
+  -dry-run
+    	check the file without importing it
+```
+
+`Description` can be empty, and then `Summary` is shown in its place.
+`ArgumentsUsage` is empty for a subcommand that takes no positional arguments:
+it is only text, and `Run` still checks the arguments it is given.
 
 ```go
 func runImport(invocation clikit.Invocation[config.Config]) error {
@@ -85,11 +114,13 @@ A subcommand that takes no flags or arguments of its own calls
   subcommand calls `invocation.Load`, so a subcommand such as `version` works
   without a config file. Each call builds them again.
 - **Help.** `-h` or `--help` before the subcommand prints the program's usage;
-  after it, the subcommand's flags. Either way `Run` returns nil.
+  after it, the subcommand's, with its arguments, description and flags. It
+  goes to stderr, and `Run` returns nil.
 - **Errors.** No subcommand, an unknown subcommand, a bad flag, or the error a
   subcommand returns: `Run` returns it, and the program's `main` prints it and
   exits non-zero. A FlagSet prints its own flag errors and usage to stderr
-  too, before `Run` returns.
+  too, before `Run` returns. To print the error as a ⚠️, 🛑 or ❌ line, `main`
+  can pass it to [status-line](https://github.com/ianflanagan1/status-line).
 - **Output.** A subcommand writes to `invocation.Stdout`. Usage and flag
   errors go to the stderr given to `Run`.
 
